@@ -627,7 +627,9 @@ class SpeakerDiarization(SpeakerDiarizationMixin, Pipeline):
             output = DiarizeOutput(
                 speaker_diarization=Annotation(uri=file["uri"]),
                 exclusive_speaker_diarization=Annotation(uri=file["uri"]),
-                speaker_embeddings=np.zeros((0, self._embedding.dimension)),
+                speaker_embeddings=None
+                if self.klustering == "OracleClustering"
+                else np.zeros((0, self._embedding.dimension)),
             )
 
             if self.legacy:
@@ -635,14 +637,19 @@ class SpeakerDiarization(SpeakerDiarizationMixin, Pipeline):
 
             return output
 
-        embeddings = self.get_embeddings(
-            file,
-            binarized_segmentations,
-            exclude_overlap=self.embedding_exclude_overlap,
-            hook=hook,
-        )
-        hook("embeddings", embeddings)
-        #   shape: (num_chunks, local_num_speakers, dimension)
+        # oracle clustering does not rely on embeddings (and no embedding
+        # model is loaded in that case)
+        if self.klustering == "OracleClustering":
+            embeddings = None
+        else:
+            embeddings = self.get_embeddings(
+                file,
+                binarized_segmentations,
+                exclude_overlap=self.embedding_exclude_overlap,
+                hook=hook,
+            )
+            hook("embeddings", embeddings)
+            #   shape: (num_chunks, local_num_speakers, dimension)
 
         hard_clusters, _, centroids = self.clustering(
             embeddings=embeddings,
