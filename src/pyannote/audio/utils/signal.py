@@ -98,7 +98,7 @@ def binarize_ndarray(
         Binarized scores with same shape and type as scores.
     """
 
-    offset = offset or onset
+    offset = onset if offset is None else offset
 
     batch_size, num_frames = scores.shape
 
@@ -165,7 +165,7 @@ def binarize_swf(
 
     """
 
-    offset = offset or onset
+    offset = onset if offset is None else offset
 
     if scores.data.ndim == 2:
         num_frames, num_classes = scores.data.shape
@@ -240,7 +240,7 @@ class Binarize:
         super().__init__()
 
         self.onset = onset
-        self.offset = offset or onset
+        self.offset = onset if offset is None else offset
 
         self.pad_onset = pad_onset
         self.pad_offset = pad_offset

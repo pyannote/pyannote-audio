@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## next
+
+- fix(utils): honor `offset=0.0` in `Binarize` and `binarize` instead of silently replacing it with `onset` [@1AbdullahButt](https://github.com/1AbdullahButt)
+
 ## Version 4.1.1 (2026-11-19)
 
 - fix(task): avoid replaying the same training samples when resuming mid-epoch
