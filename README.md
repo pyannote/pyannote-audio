@@ -17,11 +17,11 @@
 - :hugs: pretrained [pipelines](https://hf.co/models?other=pyannote-audio-pipeline) (and [models](https://hf.co/models?other=pyannote-audio-model)) on [:hugs: model hub](https://huggingface.co/pyannote)
 - :rocket: built-in support for [pyannoteAI](https://pyannote.ai) premium speaker diarization
 - :snake: Python-first API
-- :zap: multi-GPU training with [pytorch-lightning](https://pytorchlightning.ai/)
+- :zap: multi-GPU training with [pytorch-lightning](https://lightning.ai/docs/pytorch/stable/)
 
 ## `community-1` open-source speaker diarization
 
-1. Make sure [`ffmpeg`](https://ffmpeg.org/) is installed on your machine (needed by [`torchcodec`](https://docs.pytorch.org/torchcodec/) audio decoding library)
+1. Make sure [`ffmpeg`](https://ffmpeg.org/) is installed on your machine (needed by [`torchcodec`](https://meta-pytorch.org/torchcodec/stable/) audio decoding library)
 2. Install with [`uv`](https://docs.astral.sh/uv/)`add pyannote.audio` (recommended) or `pip install pyannote.audio`
 3. Accept [`pyannote/speaker-diarization-community-1`](https://hf.co/pyannote/speaker-diarization-community-1) user conditions
 4. Create Huggingface access token at [`hf.co/settings/tokens`](https://hf.co/settings/tokens)
@@ -194,7 +194,8 @@ set_telemetry_metrics(False, save_choice_as_default=True)
   - 2024-04-05 > [Offline speaker diarization (speaker-diarization-3.1)](tutorials/community/offline_usage_speaker_diarization.ipynb) by [Simon Ottenhaus](https://github.com/simonottenhauskenbun)
   - 2024-09-24 > [Evaluating `pyannote` pretrained speech separation pipelines](tutorials/community/eval_separation_pipeline.ipynb) by  [Clément Pagés](https://github.com/)
 - Tutorials  
-*Those tutorials were written for older versions of pyannote.audio and should be updated. Interested in working for pyannoteAI as a community manager or developer advocate? This might be a nice place to start!*
+*The multi-objective tutorial targets the current version. The others were written for older versions of pyannote.audio and should be updated. Interested in working for pyannoteAI as a community manager or developer advocate? This might be a nice place to start!*
+  - [Finding the purity/coverage Pareto front of Community-1](tutorials/multi_objective_optimization.ipynb)
   - [Applying a pretrained pipeline](tutorials/applying_a_pipeline.ipynb)
   - [Adapting a pretrained pipeline to your own data](tutorials/adapting_pretrained_pipeline.ipynb)
   - [Training a pipeline](tutorials/voice_activity_detection.ipynb)
