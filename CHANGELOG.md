@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## next
+
+- fix(metric): fix `OptimalDiarizationErrorRate` and `optimal_diarization_error_rate` crashing with (or silently ignoring) custom `threshold` [@MohammadHijjawi97](https://github.com/MohammadHijjawi97)
+
 ## Version 4.1.1 (2026-11-19)
 
 - fix(task): avoid replaying the same training samples when resuming mid-epoch
