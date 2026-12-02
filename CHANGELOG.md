@@ -1,8 +1,19 @@
 # CHANGELOG
 
-## Next version
+## Version 4.2.0 (2026-12-02)
 
-- feat(cli): support `DiarizationRelativeSpeakerCountError` in optimization and benchmark configuration selection; report average relative speaker count error (requires `pyannote-metrics>=4.3.0`)
+Changes since 4.1.0, including the fix released in 4.1.1.
+
+### Features and improvements
+
+- feat(cli): support `DiarizationRelativeSpeakerCountError` in optimization and benchmark configuration selection
+- feat(cli): report average relative speaker count error in benchmark speaker-count CSV files
+- setup: require `pyannote-metrics>=4.3.0`
+
+### Fixes
+
+- fix(task): avoid replaying the same training samples when resuming mid-epoch (also released in 4.1.1)
+- fix(doc): correct broken TorchCodec and PyTorch Lightning links in the README and training tutorial [@sarankumar1325](https://github.com/sarankumar1325)
 
 ## Version 4.1.1 (2026-11-19)
 
