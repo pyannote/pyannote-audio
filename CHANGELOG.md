@@ -2,8 +2,6 @@
 
 ## Version 4.2.0 (2026-12-02)
 
-Changes since 4.1.0, including the fix released in 4.1.1.
-
 ### Features and improvements
 
 - feat(cli): support `DiarizationRelativeSpeakerCountError` in optimization and benchmark configuration selection
@@ -12,7 +10,6 @@ Changes since 4.1.0, including the fix released in 4.1.1.
 
 ### Fixes
 
-- fix(task): avoid replaying the same training samples when resuming mid-epoch (also released in 4.1.1)
 - fix(doc): correct broken TorchCodec and PyTorch Lightning links in the README and training tutorial [@sarankumar1325](https://github.com/sarankumar1325)
 
 ## Version 4.1.1 (2026-11-19)
