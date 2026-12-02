@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Next version
+
+- feat(cli): support `DiarizationRelativeSpeakerCountError` in optimization and benchmark configuration selection; report average relative speaker count error (requires `pyannote-metrics>=4.3.0`)
+
 ## Version 4.1.1 (2026-11-19)
 
 - fix(task): avoid replaying the same training samples when resuming mid-epoch
