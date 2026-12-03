@@ -2,6 +2,7 @@
 
 ## next
 
+- fix(io): fix `Audio.crop` shifting (or raising on) audio files whose first sample is not at timestamp 0, such as MP3 [@antonsoo](https://github.com/antonsoo)
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
 
 ## Version 4.2.0 (2026-12-02)
