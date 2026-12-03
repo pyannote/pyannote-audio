@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## next
+
+### Fixes
+
+- fix(utils): fix `Binarize` crashing on scores with fewer than two frames (e.g. voice activity detection on very short audio) [@rishi02102017](https://github.com/rishi02102017)
+
 ## Version 4.2.0 (2026-12-02)
 
 ### Features and improvements
