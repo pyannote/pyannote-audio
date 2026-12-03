@@ -2,6 +2,7 @@
 
 ## next
 
+- fix(task): fix validation samples figure overlapping samples when `batch_size` is 2, 5 or 6, and raising `IndexError` when the first validation batch is smaller [@antonsoo](https://github.com/antonsoo)
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
 
 ## Version 4.2.0 (2026-12-02)
