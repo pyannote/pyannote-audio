@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## next
+
+- feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
+
 ## Version 4.2.0 (2026-12-02)
 
 ### Features and improvements
