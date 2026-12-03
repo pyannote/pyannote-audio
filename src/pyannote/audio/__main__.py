@@ -46,6 +46,7 @@ from pyannote.metrics.diarization import (
     DiarizationErrorRate,
     DiarizationPurity,
     DiarizationSpeakerCountError,
+    DiarizationRelativeSpeakerCountError,
     JaccardErrorRate,
 )
 from pyannote.pipeline.optimizer import Optimizer
@@ -79,6 +80,7 @@ class Metric(str, Enum):
     DiarizationPurity = "DiarizationPurity"
     DiarizationCoverage = "DiarizationCoverage"
     DiarizationSpeakerCountError = "DiarizationSpeakerCountError"
+    DiarizationRelativeSpeakerCountError = "DiarizationRelativeSpeakerCountError"
 
     @classmethod
     def from_str(cls, metric: str) -> BaseMetric:
@@ -93,6 +95,8 @@ class Metric(str, Enum):
             return DiarizationPurity()
         if metric == cls.DiarizationCoverage:
             return DiarizationCoverage()
+        if metric == cls.DiarizationRelativeSpeakerCountError:
+            return DiarizationRelativeSpeakerCountError()
         if metric == cls.DiarizationSpeakerCountError:
             return DiarizationSpeakerCountError()
 
@@ -1002,6 +1006,12 @@ def _benchmark(
         ]
     ) / np.sum(speaker_count_matrix)
 
+    speaker_count_relative_error = sum(
+        abs(true_speakers - pred_speakers) / max(true_speakers, 1) * count
+        for true_speakers, pred_counts in speaker_count.items()
+        for pred_speakers, count in pred_counts.items()
+    ) / np.sum(speaker_count_matrix)
+
     # compute the accuracy of the speaker count prediction
     speaker_count_accuracy: float = np.sum(np.diag(speaker_count_matrix)) / np.sum(
         speaker_count_matrix
@@ -1012,7 +1022,7 @@ def _benchmark(
         speaker_count_matrix,
         delimiter=",",
         fmt="%3d",
-        footer=f"Accuracy = {speaker_count_accuracy:.1%} / Average error = {speaker_count_error:.2f} speakers off",
+        footer=f"Accuracy = {speaker_count_accuracy:.1%} / Average error = {speaker_count_error:.2f} speakers off / Average relative error = {speaker_count_relative_error:.1%}",
     )
 
 
