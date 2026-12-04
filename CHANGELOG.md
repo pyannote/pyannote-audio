@@ -3,6 +3,7 @@
 ## next
 
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
+- fix(io): match file crop lengths when cropping preloaded audio between samples
 
 ## Version 4.2.0 (2026-12-02)
 

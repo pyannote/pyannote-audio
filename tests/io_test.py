@@ -155,6 +155,25 @@ def test_can_crop_waveform_up_to_its_end():
     assert torch.equal(wav, waveform[:, 24000:])
 
 
+@pytest.mark.parametrize(
+    "start, end, expected_samples",
+    [(2.100025, 2.60005, 8000), (2.1000375, 2.600075, 8001)],
+)
+def test_crop_waveform_matches_file_between_samples(start, end, expected_samples):
+    loader = Audio()
+    path = "tests/data/dev00.wav"
+    waveform, sample_rate = loader(path)
+    segment = Segment(start, end)
+
+    from_file, _ = loader.crop(path, segment)
+    from_waveform, _ = loader.crop(
+        {"waveform": waveform, "sample_rate": sample_rate}, segment
+    )
+
+    assert from_waveform.shape == (1, expected_samples)
+    torch.testing.assert_close(from_waveform, from_file, rtol=0, atol=0)
+
+
 # File Like Object Tests
 def test_can_load_from_file_like():
     "Load entire wav of file like"

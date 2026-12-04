@@ -499,6 +499,13 @@ class Audio:
                     end_sample = num_samples
 
             data = waveform[:, start_sample:end_sample]
+            if 0 <= segment.start and segment.end <= duration and data.shape[-1]:
+                # Match the file decoder's duration-based length even when
+                # rounding the endpoints separately gives a different count.
+                expected_num_samples = self.get_num_samples(
+                    segment.duration, sample_rate
+                )
+                pad_end = expected_num_samples - data.shape[-1]
             data = F.pad(data, (pad_start, pad_end))
             return self.select_channels_and_resample(data, sample_rate, channel=channel)
 
