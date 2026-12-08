@@ -1,7 +1,12 @@
 import numpy as np
-from pyannote.core import SlidingWindow, SlidingWindowFeature
+from pyannote.core import Annotation, Segment, SlidingWindow, SlidingWindowFeature
 
-from pyannote.audio.pipelines.clustering import AgglomerativeClustering, VBxClustering
+from pyannote.audio.pipelines.clustering import (
+    AgglomerativeClustering,
+    OracleClustering,
+    VBxClustering,
+)
+from pyannote.audio.pipelines.utils import oracle_segmentation
 
 
 def test_agglomerative_clustering_num_cluster():
@@ -72,3 +77,49 @@ def test_vbx_clustering_more_clusters_than_embeddings():
     assert centroids.shape == (num_chunks, dimension)
     assert soft_clusters.shape == (num_chunks, num_speakers, num_chunks)
     assert np.array_equal(np.sort(hard_clusters.ravel()), np.arange(num_chunks))
+
+
+def test_oracle_clustering_covers_last_chunk():
+    """
+    Make sure oracle segmentation produces the same chunks as `Inference`, including
+    its last (padded) chunk, so that OracleClustering also clusters speakers of the
+    final part of files whose duration is not aligned with the sliding window.
+    """
+
+    window = SlidingWindow(start=0.0, duration=10.0, step=1.0)
+    frames = SlidingWindow(start=0.0, duration=0.02, step=0.02)
+
+    annotation = Annotation(uri="file")
+    annotation[Segment(0.0, 20.0)] = "A"
+    annotation[Segment(24.0, 25.5)] = "B"
+
+    # `Inference` would slide 16 complete chunks over this 25.5s file,
+    # and a 17th (padded) chunk covering the last 0.5s
+    file = {"uri": "file", "annotation": annotation, "duration": 25.5}
+    oracle = oracle_segmentation(file, window, frames=frames)
+    num_chunks, _, num_speakers = oracle.data.shape
+    assert num_chunks == 17
+    assert num_speakers == 2
+
+    # speaker B is active at the very end of the last chunk...
+    last_chunk = window[num_chunks - 1]
+    assert np.all(oracle.data[-1, frames.closest_frame(25.0 - last_chunk.start), 1])
+    # ... and nothing is active beyond the end of the file
+    assert not np.any(oracle.data[-1, frames.closest_frame(26.0 - last_chunk.start) :])
+
+    # OracleClustering assigns speaker B of the last chunk to cluster #1
+    segmentations = SlidingWindowFeature(oracle.data[:, :, ::-1].copy(), window)
+    hard_clusters, _, _ = OracleClustering()(
+        segmentations=segmentations, file=file, frames=frames
+    )
+    assert hard_clusters.shape == (17, 2)
+    assert hard_clusters[-1, 0] == 1
+
+    # files shorter than one chunk lead to one (padded) chunk
+    file = {
+        "uri": "file",
+        "annotation": annotation.crop(Segment(0, 8.0)),
+        "duration": 8.0,
+    }
+    oracle = oracle_segmentation(file, window, frames=frames)
+    assert oracle.data.shape[0] == 1

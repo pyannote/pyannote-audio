@@ -21,8 +21,10 @@
 # SOFTWARE.
 
 
+import math
+
 import numpy as np
-from pyannote.core import Annotation, Segment, SlidingWindow, SlidingWindowFeature
+from pyannote.core import Annotation, SlidingWindow, SlidingWindowFeature
 
 from pyannote.audio.core.io import Audio, AudioFile
 
@@ -83,8 +85,16 @@ def oracle_segmentation(
 
     window = SlidingWindow(start=0.0, duration=window.duration, step=window.step)
 
+    # mimic `Inference` sliding window: one chunk every `window.step` seconds, plus
+    # a last (padded) chunk covering the end of the file when its duration is not
+    # aligned with the sliding window (or shorter than `window.duration`)
+    num_chunks = (
+        max(0, math.ceil(round((duration - window.duration) / window.step, 6))) + 1
+    )
+
     segmentations = []
-    for chunk in window(Segment(0.0, duration)):
+    for c in range(num_chunks):
+        chunk = window[c]
         chunk_segmentation: SlidingWindowFeature = reference.discretize(
             chunk,
             resolution=frames,
