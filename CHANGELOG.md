@@ -3,6 +3,7 @@
 ## next
 
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
+- fix(cli): fix `benchmark` crashing on protocols without manual annotation, and skipping remaining `--metric` configurations when metrics cannot be computed [@SANJANAKUMARI83](https://github.com/SANJANAKUMARI83)
 
 ## Version 4.2.0 (2026-12-02)
 
