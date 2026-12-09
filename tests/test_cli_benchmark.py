@@ -13,7 +13,12 @@ from pyannote.audio import __main__ as cli
 
 @pytest.mark.parametrize(
     "selected",
-    [[], ["DiarizationCoverage"], ["DiarizationPurity", "DiarizationCoverage"]],
+    [
+        [],
+        ["DiarizationCoverage"],
+        ["DiarizationPurity", "DiarizationCoverage"],
+        ["DiarizationRelativeSpeakerCountError"],
+    ],
 )
 @pytest.mark.parametrize("per_file", [False, True])
 def test_benchmark_configurations(tmp_path, monkeypatch, selected, per_file):
@@ -47,13 +52,18 @@ def test_benchmark_configurations(tmp_path, monkeypatch, selected, per_file):
             {
                 "pipeline": "mock",
                 "optimization": {
-                    "metrics": ["DiarizationPurity", "DiarizationCoverage"],
+                    "metrics": [
+                        "DiarizationPurity",
+                        "DiarizationCoverage",
+                        "DiarizationRelativeSpeakerCountError",
+                    ],
                     "status": {
                         "pareto_front": [
                             {
                                 "trial": 0,
                                 "params": {"trial": 0},
                                 "values": {
+                                    "DiarizationRelativeSpeakerCountError": 1.0,
                                     "DiarizationPurity": 1.0,
                                     "DiarizationCoverage": 0.5,
                                 },
@@ -62,6 +72,7 @@ def test_benchmark_configurations(tmp_path, monkeypatch, selected, per_file):
                                 "trial": 1,
                                 "params": {"trial": 1},
                                 "values": {
+                                    "DiarizationRelativeSpeakerCountError": 0.0,
                                     "DiarizationPurity": 0.5,
                                     "DiarizationCoverage": 1.0,
                                 },
@@ -108,7 +119,8 @@ def test_benchmark_configurations(tmp_path, monkeypatch, selected, per_file):
         report = pd.read_csv(output_dir / f"{stem}.csv", header=[0, 1], index_col=0)
         assert report.loc["TOTAL", ("diarization error rate", "%")] == 100.0 * trial
         assert "diarization error rate" in (output_dir / f"{stem}.txt").read_text()
-        assert (output_dir / f"{stem}.SpeakerCount.csv").exists()
+        count_report = (output_dir / f"{stem}.SpeakerCount.csv").read_text()
+        assert f"Average relative error = {trial:.1%}" in count_report
         assert (output_dir / f"{stem}.yml").exists()
         rttm = (
             output_dir / stem / "rttm" / "file.rttm"
