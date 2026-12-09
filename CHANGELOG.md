@@ -3,6 +3,7 @@
 ## next
 
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
+- fix(metric): fix `OptimalDiarizationErrorRate` and `optimal_diarization_error_rate` crashing with (or silently ignoring) custom `threshold` [@MohammadHijjawi97](https://github.com/MohammadHijjawi97)
 
 ## Version 4.2.0 (2026-12-02)
 
