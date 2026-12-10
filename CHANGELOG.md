@@ -3,6 +3,7 @@
 ## next
 
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
+- fix(utils): fix `Binarize` crashing on scores with fewer than two frames (e.g. voice activity detection on very short audio) [@rishi02102017](https://github.com/rishi02102017)
 
 ## Version 4.2.0 (2026-12-02)
 
