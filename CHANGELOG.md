@@ -3,6 +3,7 @@
 ## next
 
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
+- feat(model): load models from `model.safetensors` (preferred over `pytorch_model.bin` when both are available) and add `pyannote-audio convert` command to convert existing checkpoints [@hannan72](https://github.com/hannan72)
 
 ## Version 4.2.0 (2026-12-02)
 

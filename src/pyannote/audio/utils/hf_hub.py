@@ -25,7 +25,7 @@ from enum import Enum
 from pathlib import Path
 
 from huggingface_hub import hf_hub_download
-from huggingface_hub.utils import HfHubHTTPError
+from huggingface_hub.utils import EntryNotFoundError, HfHubHTTPError
 
 from pyannote.audio import __version__
 
@@ -35,6 +35,7 @@ from pyannote.audio import __version__
 class AssetFileName(Enum):
     Calibration = "calibration.safetensors"
     Model = "pytorch_model.bin"
+    SafetensorsModel = "model.safetensors"
     Pipeline = "config.yaml"
 
     def __str__(self) -> str:
@@ -48,6 +49,7 @@ def download_from_hf_hub(
     revision: str | None = None,
     cache_dir: str | Path | None = None,
     token: bool | str | None = None,
+    missing_ok: bool = False,
 ) -> str | None:
     """Download file from Huggingface Hub
 
@@ -65,6 +67,9 @@ def download_from_hf_hub(
         Huggingface token to be used for downloading from Huggingface hub.
     cache_dir: Path or str, optional
         Path to the folder where files downloaded from Huggingface hub are stored.
+    missing_ok : bool, optional
+        Return None instead of raising when the file is not in the repository
+        (or, offline, not in the cache). Defaults to False.
 
     See also
     --------
@@ -88,7 +93,11 @@ def download_from_hf_hub(
             cache_dir=cache_dir,
             token=token,
         )
-    except HfHubHTTPError:
+    except (EntryNotFoundError, HfHubHTTPError) as error:
+        if missing_ok and isinstance(error, EntryNotFoundError):
+            return None
+        if not isinstance(error, HfHubHTTPError):
+            raise
         asset_file_name: str = (
             asset_file.name if isinstance(asset_file, AssetFileName) else asset_file
         )

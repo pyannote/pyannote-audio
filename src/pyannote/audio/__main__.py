@@ -53,7 +53,9 @@ from pyannote.pipeline.optimizer import Optimizer
 from rich.progress import track
 
 from pyannote.audio import Audio, Model, Pipeline
+from pyannote.audio.core.model import save_checkpoint_as_safetensors
 from pyannote.audio.core.pipeline import expand_subfolders
+from pyannote.audio.utils.hf_hub import AssetFileName, download_from_hf_hub
 
 
 class Subset(str, Enum):
@@ -1076,6 +1078,78 @@ def strip(
     except Exception as e:
         sys.exit(
             f"Something went wrong while stripping the checkpoint as it could not be reloaded: {e}"
+        )
+
+
+@app.command("convert")
+def convert(
+    checkpoint: Annotated[
+        str,
+        typer.Argument(
+            help="Path to a pyannote.audio model checkpoint (pytorch_model.bin), "
+            "or a model on Huggingface (e.g. pyannote/wespeaker-voxceleb-resnet34-LM)"
+        ),
+    ],
+    into: Annotated[
+        Path,
+        typer.Argument(
+            help="Path to the converted checkpoint (usually model.safetensors)",
+            dir_okay=False,
+            file_okay=True,
+            writable=True,
+            resolve_path=True,
+        ),
+    ],
+    subfolder: Annotated[
+        str | None,
+        typer.Option(help="Folder inside the Huggingface repository."),
+    ] = None,
+    revision: Annotated[
+        str | None,
+        typer.Option(help="Revision of the Huggingface repository."),
+    ] = None,
+):
+    """
+    Convert a model CHECKPOINT to the safetensors format, keeping only the parts needed for inference.
+    """
+
+    if os.path.isfile(checkpoint):
+        path = checkpoint
+    else:
+        path = download_from_hf_hub(
+            checkpoint, AssetFileName.Model, subfolder=subfolder, revision=revision
+        )
+
+    old_checkpoint = torch.load(
+        path, map_location=torch.device("cpu"), weights_only=False
+    )
+    save_checkpoint_as_safetensors(old_checkpoint, into)
+
+    # check that the converted checkpoint gives the same model
+    try:
+        original = Model.from_pretrained(path).eval()
+        converted = Model.from_pretrained(into).eval()
+        with torch.inference_mode():
+            waveforms = original.example_input_array
+            expected = original(waveforms)
+            actual = converted(waveforms)
+    except Exception as e:
+        sys.exit(f"The converted checkpoint could not be reloaded: {e}")
+
+    expected = expected if isinstance(expected, tuple) else (expected,)
+    actual = actual if isinstance(actual, tuple) else (actual,)
+    original_weights = original.state_dict()
+    converted_weights = converted.state_dict()
+    if (
+        original_weights.keys() != converted_weights.keys()
+        or not all(
+            torch.equal(weights, converted_weights[name])
+            for name, weights in original_weights.items()
+        )
+        or not all(torch.equal(e, a) for e, a in zip(expected, actual))
+    ):
+        sys.exit(
+            "The converted checkpoint does not give the same model as the original one."
         )
 
 
