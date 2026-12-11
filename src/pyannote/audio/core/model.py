@@ -24,9 +24,11 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from enum import Enum
 from functools import cached_property
 from importlib import import_module
 from pathlib import Path
@@ -36,8 +38,11 @@ import lightning
 import torch
 import torch.optim
 from lightning.fabric.utilities.cloud_io import _load as pl_load
+from lightning.pytorch.core.saving import _load_state
 from lightning.pytorch.utilities.model_summary.model_summary import ModelSummary
 from pyannote.core import SlidingWindow
+from safetensors import safe_open
+from safetensors.torch import save_file
 from torch import nn
 from torch.utils.data import DataLoader
 
@@ -45,6 +50,7 @@ from pyannote.audio import __version__
 from pyannote.audio.core.io import Audio
 from pyannote.audio.core.task import (
     Problem,
+    Resolution,
     Specifications,
     Task,
     UnknownSpecificationsError,
@@ -65,6 +71,110 @@ class Output:
     num_frames: int
     dimension: int
     frames: SlidingWindow
+
+
+# checkpoint entries needed for inference (the ones `pyannote-audio strip` keeps),
+# apart from "state_dict"
+INFERENCE_CHECKPOINT_KEYS = (
+    "pytorch-lightning_version",
+    "hparams_name",
+    "hyper_parameters",
+    "pyannote.audio",
+)
+
+
+def _encode_specifications(
+    specifications: Specifications | tuple[Specifications, ...],
+) -> dict | list[dict]:
+    """Turn (a tuple of) specifications into something JSON can store"""
+    if isinstance(specifications, Specifications):
+        encoded = {}
+        for f in fields(specifications):
+            value = getattr(specifications, f.name)
+            encoded[f.name] = value.name if isinstance(value, Enum) else value
+        return encoded
+    return [_encode_specifications(s) for s in specifications]
+
+
+def _decode_specifications(
+    encoded: dict | list[dict],
+) -> Specifications | tuple[Specifications, ...]:
+    """Inverse of `_encode_specifications`"""
+    if isinstance(encoded, list):
+        return tuple(_decode_specifications(e) for e in encoded)
+    encoded = dict(encoded)
+    encoded["problem"] = Problem[encoded["problem"]]
+    encoded["resolution"] = Resolution[encoded["resolution"]]
+    if encoded.get("warm_up") is not None:
+        encoded["warm_up"] = tuple(encoded["warm_up"])
+    return Specifications(**encoded)
+
+
+def save_checkpoint_as_safetensors(
+    checkpoint: dict[str, Any], path: str | Path
+) -> None:
+    """Save a model checkpoint in safetensors format
+
+    Only what inference needs is kept, as with `pyannote-audio strip`: the
+    weights become the tensors of the file, and the other entries are stored,
+    as JSON, in its metadata. Unlike `pytorch_model.bin`, loading the result
+    does not unpickle anything.
+
+    Parameters
+    ----------
+    checkpoint : dict
+        Model checkpoint, as loaded by `torch.load`.
+    path : str or Path
+        Where to save it, usually as `model.safetensors`.
+    """
+
+    metadata = {"format": "pt"}
+    for key in INFERENCE_CHECKPOINT_KEYS:
+        if key not in checkpoint:
+            continue
+        value = checkpoint[key]
+        if key == "pyannote.audio":
+            value = {
+                **value,
+                "specifications": _encode_specifications(value["specifications"]),
+            }
+        try:
+            metadata[key] = json.dumps(value)
+        except TypeError as e:
+            raise ValueError(f"Checkpoint entry '{key}' cannot be saved: {e}") from e
+
+    # safetensors refuses tensors that share memory, so save a copy of each
+    state_dict = {
+        name: tensor.detach().clone().contiguous()
+        for name, tensor in checkpoint["state_dict"].items()
+    }
+    save_file(state_dict, str(path), metadata=metadata)
+
+
+def _load_safetensors_checkpoint(
+    path: str | Path, device: str = "cpu"
+) -> dict[str, Any]:
+    """Load a checkpoint saved by `save_checkpoint_as_safetensors`"""
+
+    with safe_open(str(path), framework="pt", device=device) as f:
+        metadata = f.metadata() or {}
+        state_dict = {name: f.get_tensor(name) for name in f.keys()}
+
+    if "pyannote.audio" not in metadata:
+        raise ValueError(
+            f"{path} is not a pyannote.audio model: its metadata has no 'pyannote.audio' entry."
+        )
+
+    checkpoint = {
+        key: json.loads(metadata[key])
+        for key in INFERENCE_CHECKPOINT_KEYS
+        if key in metadata
+    }
+    checkpoint["pyannote.audio"]["specifications"] = _decode_specifications(
+        checkpoint["pyannote.audio"]["specifications"]
+    )
+    checkpoint["state_dict"] = state_dict
+    return checkpoint
 
 
 class Model(lightning.LightningModule):
@@ -511,12 +621,15 @@ class Model(lightning.LightningModule):
         ----------
         checkpoint : Path, str, or byte buffer
             Model checkpoint, provided as one of the following:
-            * path to a local `pytorch_model.bin` model checkpoint
+            * path to a local `pytorch_model.bin` or `model.safetensors` model checkpoint
             * path to a local directory containing such a file
+              (`model.safetensors` is used when both are there)
             * identifier of a model on Huggingface hub
-            * pre-loaded model checkpoint as a byte buffer
+              (`model.safetensors` is used when the repository has one)
+            * pre-loaded `pytorch_model.bin` model checkpoint as a byte buffer
         map_location: optional
-            Same role as in torch.load().
+            Same role as in torch.load(). For `model.safetensors`, only a device
+            (or its name) is supported: anything else loads the weights on CPU.
             Defaults to `lambda storage, loc: storage`.
         strict : bool, optional
             Whether to strictly enforce that the keys in checkpoint match
@@ -557,12 +670,11 @@ class Model(lightning.LightningModule):
             if revision is not None:
                 raise ValueError("Revisions cannot be used with local checkpoints.")
 
-            if subfolder:
-                path_to_model_checkpoint = (
-                    Path(checkpoint) / subfolder / AssetFileName.Model.value
-                )
-            else:
-                path_to_model_checkpoint = Path(checkpoint) / AssetFileName.Model.value
+            directory = Path(checkpoint) / subfolder if subfolder else Path(checkpoint)
+            # prefer safetensors over pickle when both are there
+            path_to_model_checkpoint = directory / AssetFileName.SafetensorsModel.value
+            if not path_to_model_checkpoint.is_file():
+                path_to_model_checkpoint = directory / AssetFileName.Model.value
             otel_origin: str = "local"
 
         # otherwise, assume that the checkpoint is hosted on HF model hub
@@ -573,14 +685,25 @@ class Model(lightning.LightningModule):
                     "Revisions must be passed with `revision` keyword argument."
                 )
 
+            # prefer safetensors over pickle when the repository has both
             path_to_model_checkpoint = download_from_hf_hub(
                 checkpoint,
-                AssetFileName.Model,
+                AssetFileName.SafetensorsModel,
                 subfolder=subfolder,
                 revision=revision,
                 cache_dir=cache_dir,
                 token=token,
+                missing_ok=True,
             )
+            if path_to_model_checkpoint is None:
+                path_to_model_checkpoint = download_from_hf_hub(
+                    checkpoint,
+                    AssetFileName.Model,
+                    subfolder=subfolder,
+                    revision=revision,
+                    cache_dir=cache_dir,
+                    token=token,
+                )
             if path_to_model_checkpoint is None:
                 return None
 
@@ -597,10 +720,25 @@ class Model(lightning.LightningModule):
 
             map_location = default_map_location
 
-        # load checkpoint using lightning
-        loaded_checkpoint = pl_load(
-            path_to_model_checkpoint, map_location=map_location, weights_only=False
-        )
+        is_safetensors = not isinstance(path_to_model_checkpoint, io.BytesIO) and str(
+            path_to_model_checkpoint
+        ).endswith(".safetensors")
+
+        if is_safetensors:
+            device = (
+                str(map_location)
+                if isinstance(map_location, (str, torch.device))
+                else "cpu"
+            )
+            loaded_checkpoint = _load_safetensors_checkpoint(
+                path_to_model_checkpoint, device=device
+            )
+
+        else:
+            # load checkpoint using lightning
+            loaded_checkpoint = pl_load(
+                path_to_model_checkpoint, map_location=map_location, weights_only=False
+            )
 
         # check that the checkpoint is compatible with the current version
         versions = loaded_checkpoint["pyannote.audio"]["versions"]
@@ -612,37 +750,44 @@ class Model(lightning.LightningModule):
         class_name: str = loaded_checkpoint["pyannote.audio"]["architecture"]["class"]
         Klass = getattr(module, class_name)
 
-        try:
+        if is_safetensors and not (
+            isinstance(Klass, type) and issubclass(Klass, Model)
+        ):
+            # loading a safetensors file runs no code: neither should its metadata
+            raise ValueError(
+                f"{path_to_model_checkpoint} asks for {module_name}.{class_name}, "
+                "which is not a pyannote.audio model."
+            )
+
+        def load(strict: bool) -> Model:
+            if is_safetensors:
+                return _model_from_checkpoint(
+                    Klass, loaded_checkpoint, strict=strict, **kwargs
+                )
+
             # if checkpoint is a BytesIO object, seek to the beginning so we can load it again
             if isinstance(path_to_model_checkpoint, io.BytesIO):
                 path_to_model_checkpoint.seek(0)
 
-            model = Klass.load_from_checkpoint(
+            return Klass.load_from_checkpoint(
                 path_to_model_checkpoint,
                 map_location=map_location,
                 strict=strict,
                 weights_only=False,
                 **kwargs,
             )
+
+        try:
+            model = load(strict)
         except RuntimeError as e:
             if "loss_func" in str(e):
-                # if checkpoint is a BytesIO object, seek to the beginning so we can load it again
-                if isinstance(path_to_model_checkpoint, io.BytesIO):
-                    path_to_model_checkpoint.seek(0)
-
                 msg = (
                     "Model has been trained with a task-dependent loss function. "
                     "Set 'strict' to False to load the model without its loss function "
                     "and prevent this warning from appearing. "
                 )
                 warnings.warn(msg)
-                model = Klass.load_from_checkpoint(
-                    path_to_model_checkpoint,
-                    map_location=map_location,
-                    strict=False,
-                    weights_only=False,
-                    **kwargs,
-                )
+                model = load(False)
                 return model
 
             raise
@@ -652,3 +797,23 @@ class Model(lightning.LightningModule):
         track_model_init(model)
 
         return model
+
+
+def _model_from_checkpoint(
+    Klass: type[Model], checkpoint: dict[str, Any], strict: bool, **kwargs
+) -> Model:
+    """Instantiate a model from a loaded checkpoint
+
+    Does what `Klass.load_from_checkpoint` does once it has read the file:
+    keyword arguments override saved hyper-parameters, and the model ends up
+    on the device of its weights.
+    """
+    checkpoint = {
+        **checkpoint,
+        "hyper_parameters": {**(checkpoint.get("hyper_parameters") or {}), **kwargs},
+    }
+    model = _load_state(Klass, checkpoint, strict=strict, **kwargs)
+    state_dict = checkpoint["state_dict"]
+    if state_dict:
+        model = model.to(next(iter(state_dict.values())).device)
+    return model
