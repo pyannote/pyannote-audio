@@ -80,15 +80,17 @@ def binary_cross_entropy(
     if len(target.shape) == 2:
         target = target.unsqueeze(dim=2)
 
+    target = target.to(dtype=prediction.dtype)
+
     if weight is None:
-        return F.binary_cross_entropy(prediction, target.float())
+        return F.binary_cross_entropy(prediction, target)
 
     else:
         # interpolate weight
         weight = interpolate(target, weight=weight)
 
         return F.binary_cross_entropy(
-            prediction, target.float(), weight=weight.expand(target.shape)
+            prediction, target, weight=weight.expand(target.shape)
         )
 
 
