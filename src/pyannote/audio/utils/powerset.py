@@ -133,7 +133,7 @@ class Powerset(nn.Module):
             powerset_probs = torch.nn.functional.one_hot(
                 torch.argmax(powerset, dim=-1),
                 self.num_powerset_classes,
-            ).float()
+            ).to(self.mapping.dtype)
 
         return torch.matmul(powerset_probs, self.mapping)
 

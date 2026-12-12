@@ -21,6 +21,7 @@
 # SOFTWARE.
 
 
+import pytest
 import torch
 
 from pyannote.audio.utils.powerset import Powerset
@@ -74,3 +75,14 @@ def test_permutate_powerset():
             t1_ps_perm_ml = powerset.to_multilabel(t1_ps_perm)
 
             assert t1_ml_perm.equal(t1_ps_perm_ml)
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float64])
+def test_hard_decoding_uses_mapping_dtype(dtype):
+    powerset = Powerset(2, 2).to(dtype=dtype)
+    scores = torch.eye(powerset.num_powerset_classes, dtype=dtype).unsqueeze(0)
+
+    decoded = powerset.to_multilabel(scores)
+
+    assert decoded.dtype == dtype
+    assert torch.equal(decoded[0], powerset.mapping)
