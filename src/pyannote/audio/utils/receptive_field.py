@@ -150,14 +150,9 @@ def multi_conv_receptive_field_center(
     padding: list[int] | None = None,
     dilation: list[int] | None = None,
 ) -> int:
-    receptive_field_center = frame
+    # Keep half-sample offsets until they have been scaled by all earlier strides.
+    twice_center = 2 * frame
     for k, s, p, d in reversed(list(zip(kernel_size, stride, padding, dilation))):
-        receptive_field_center = conv1d_receptive_field_center(
-            frame=receptive_field_center,
-            kernel_size=k,
-            stride=s,
-            padding=p,
-            dilation=d,
-        )
+        twice_center = twice_center * s + (k - 1) * d - 2 * p
 
-    return receptive_field_center
+    return twice_center // 2
