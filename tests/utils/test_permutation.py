@@ -110,3 +110,14 @@ def test_permutate_more_speakers():
 
     assert permutations == actual_permutations
     np.testing.assert_allclose(permutated_y2, y1)
+
+
+def test_permutate_bfloat16():
+    y1 = torch.eye(2, dtype=torch.bfloat16).unsqueeze(0)
+    y2 = y1.flip(-1)
+
+    aligned, permutations, costs = permutate(y1, y2, return_cost=True)
+
+    assert permutations == [(1, 0)]
+    torch.testing.assert_close(aligned, y1)
+    assert costs.dtype == y1.dtype
