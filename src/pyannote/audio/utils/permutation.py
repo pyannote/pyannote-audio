@@ -163,6 +163,10 @@ def permutate_torch(
         else:
             padded_cost = cost
 
+        # SciPy converts its input to NumPy, which cannot represent bfloat16.
+        if padded_cost.dtype == torch.bfloat16:
+            padded_cost = padded_cost.float()
+
         permutation = [None] * num_classes_1
         for k1, k2 in zip(*linear_sum_assignment(padded_cost.cpu())):
             if k1 < num_classes_1:
