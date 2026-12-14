@@ -244,7 +244,13 @@ def test_multi_objective_export_refreshes_pareto_front(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("multi_objective", [False, True])
-def test_optimize_cli_with_speaker_count_error(tmp_path, monkeypatch, multi_objective):
+@pytest.mark.parametrize(
+    "metric_name",
+    ["DiarizationSpeakerCountError", "DiarizationRelativeSpeakerCountError"],
+)
+def test_optimize_cli_with_speaker_count_error(
+    tmp_path, monkeypatch, multi_objective, metric_name
+):
     """Count errors respect UEM and average files equally in both optimization modes."""
 
     class SpeakerCountPipeline(MockPipeline):
@@ -255,10 +261,11 @@ def test_optimize_cli_with_speaker_count_error(tmp_path, monkeypatch, multi_obje
         def development(self):
             for index, (duration, extra_speakers) in enumerate([(1.0, 1), (10.0, 3)]):
                 reference = Annotation(uri=f"file{index}")
-                reference[Segment(0.0, duration)] = "speaker"
+                reference[Segment(0.0, duration), 0] = "speaker"
+                reference[Segment(0.0, duration), 1] = "second_speaker"
                 hypothesis = reference.copy()
                 for speaker in range(extra_speakers):
-                    hypothesis[Segment(0.0, duration), speaker + 1] = f"extra{speaker}"
+                    hypothesis[Segment(0.0, duration), speaker + 2] = f"extra{speaker}"
                 hypothesis[Segment(duration, duration + 1.0)] = "outside_uem"
                 yield {
                     "uri": reference.uri,
@@ -278,7 +285,10 @@ def test_optimize_cli_with_speaker_count_error(tmp_path, monkeypatch, multi_obje
         lambda *args, **kwargs: SpeakerCountProtocol(),
     )
 
-    metrics = ["DiarizationSpeakerCountError"]
+    expected_error = (
+        1.0 if metric_name == "DiarizationRelativeSpeakerCountError" else 2.0
+    )
+    metrics = [metric_name]
     if multi_objective:
         metrics.append("DiarizationCoverage")
     metric_options = [option for metric in metrics for option in ("--metric", metric)]
@@ -297,7 +307,7 @@ def test_optimize_cli_with_speaker_count_error(tmp_path, monkeypatch, multi_obje
         ],
     )
     assert result.exit_code == 0, result.output
-    assert Metric.DiarizationSpeakerCountError.direction == "minimize"
+    assert Metric(metric_name).direction == "minimize"
 
     suffix = ".pareto.yaml" if multi_objective else ".yaml"
     output = tmp_path / (
@@ -310,8 +320,8 @@ def test_optimize_cli_with_speaker_count_error(tmp_path, monkeypatch, multi_obje
         assert mock_pipeline.get_direction() == ("minimize", "maximize")
         assert optimization["metrics"] == metrics
         assert optimization["status"]["pareto_front"][0]["values"] == {
-            "DiarizationSpeakerCountError": 2.0,
+            metric_name: expected_error,
             "DiarizationCoverage": 1.0,
         }
     else:
-        assert optimization["status"]["best_loss"] == 2.0
+        assert optimization["status"]["best_loss"] == expected_error
