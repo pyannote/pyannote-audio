@@ -1,8 +1,11 @@
 import random
+from collections.abc import Mapping
+from types import MappingProxyType
 
 import pytest
 import torch
 from pyannote.core import Segment
+from pyannote.database.protocol.protocol import ProtocolFile
 from torch import Tensor
 from torchcodec.decoders import AudioDecoder, AudioStreamMetadata
 
@@ -25,6 +28,60 @@ def test_basic_load_with_defaults():
     loader = Audio()
     wav, _sr = loader(test_file)
     assert isinstance(wav, Tensor)
+
+
+@pytest.mark.parametrize("metadata", [{}, {"uri": "ko"}])
+def test_read_only_waveform_mapping(metadata):
+    waveform = torch.zeros(1, 16000)
+    file = MappingProxyType({"waveform": waveform, "sample_rate": 16000, **metadata})
+
+    wav, sr = Audio()(file)
+
+    assert torch.equal(wav, waveform)
+    assert sr == 16000
+    assert Audio.validate_file(file)["uri"] == metadata.get("uri", "waveform")
+
+
+def test_read_only_audio_path_mapping():
+    file = MappingProxyType({"audio": "tests/data/dev00.wav"})
+    assert Audio.validate_file(file)["uri"] == "dev00"
+
+
+def test_writable_mapping_skips_lazy_annotation():
+    def fail(file):
+        raise RuntimeError("unexpected annotation lookup")
+
+    file = ProtocolFile(
+        {"waveform": torch.zeros(1, 16000), "sample_rate": 16000},
+        lazy={"annotation": fail},
+    )
+
+    class WritableMapping(Mapping):
+        __getitem__ = file.__getitem__
+        __iter__ = file.__iter__
+        __len__ = file.__len__
+        __setitem__ = file.__setitem__
+        setdefault = file.setdefault
+
+    wav, sr = Audio()(WritableMapping())
+
+    assert wav.shape == (1, 16000)
+    assert sr == 16000
+    assert file["uri"] == "waveform"
+
+
+def test_read_only_stream_skips_lazy_annotation():
+    def fail(file):
+        raise RuntimeError("unexpected annotation lookup")
+
+    with open("tests/data/dev00.wav", "rb") as stream:
+        file = ProtocolFile(
+            {"audio": stream, "uri": "dev00"}, lazy={"annotation": fail}
+        )
+        wav, sr = Audio()(MappingProxyType(file))
+
+    assert wav.shape == (1, 480001)
+    assert sr == 16000
 
 
 def test_correct_audio_channel():

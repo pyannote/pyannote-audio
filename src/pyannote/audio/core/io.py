@@ -279,7 +279,7 @@ class Audio:
                     "'waveform' must be provided with their 'sample_rate'."
                 )
 
-            file.setdefault("uri", "waveform")
+            default_uri = "waveform"
 
         elif "audio" in file:
             if isinstance(file["audio"], IOBase):
@@ -289,12 +289,18 @@ class Audio:
             if not path.is_file():
                 raise ValueError(f"File {path} does not exist")
 
-            file.setdefault("uri", path.stem)
+            default_uri = path.stem
 
         else:
             raise ValueError(
                 "Neither 'waveform' nor 'audio' is available for this file."
             )
+
+        setdefault = getattr(file, "setdefault", None)
+        if callable(setdefault):
+            setdefault("uri", default_uri)
+        elif "uri" not in file:
+            return {**file, "uri": default_uri}
 
         return file
 
