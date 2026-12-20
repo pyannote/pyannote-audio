@@ -126,12 +126,14 @@ class BaseClustering(Pipeline):
         return embeddings[chunk_idx, speaker_idx], chunk_idx, speaker_idx
 
     def constrained_argmax(self, soft_clusters: np.ndarray) -> np.ndarray:
-
-        soft_clusters = np.nan_to_num(soft_clusters, nan=np.nanmin(soft_clusters))
+        nan_replacement = (
+            0.0 if np.all(np.isnan(soft_clusters)) else np.nanmin(soft_clusters)
+        )
+        soft_clusters = np.nan_to_num(soft_clusters, nan=nan_replacement)
         num_chunks, num_speakers, _num_clusters = soft_clusters.shape
         # num_chunks, num_speakers, num_clusters
 
-        hard_clusters = -2 * np.ones((num_chunks, num_speakers), dtype=np.int8)
+        hard_clusters = -2 * np.ones((num_chunks, num_speakers), dtype=int)
 
         for c, cost in enumerate(soft_clusters):
             speakers, clusters = linear_sum_assignment(cost, maximize=True)
