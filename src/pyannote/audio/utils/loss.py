@@ -85,11 +85,14 @@ def binary_cross_entropy(
 
     else:
         # interpolate weight
-        weight = interpolate(target, weight=weight)
+        weight = interpolate(target, weight=weight).expand(target.shape)
 
-        return F.binary_cross_entropy(
-            prediction, target.float(), weight=weight.expand(target.shape)
-        )
+        # Normalize by the sum of weights, as mse_loss and nll_loss below do.
+        # F.binary_cross_entropy with a weight and the default mean reduction
+        # divides by the number of elements instead, so frames with weight 0
+        # (e.g. warm-up frames) would dilute the loss and its gradient.
+        losses = F.binary_cross_entropy(prediction, target.float(), reduction="none")
+        return torch.sum(losses * weight) / torch.sum(weight)
 
 
 def mse_loss(
