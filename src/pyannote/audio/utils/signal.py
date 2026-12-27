@@ -30,6 +30,7 @@
 
 from functools import singledispatch
 from itertools import zip_longest
+from math import ulp
 
 import einops
 import numpy as np
@@ -211,9 +212,11 @@ class Binarize:
     offset : float, optional
         Offset threshold. Defaults to `onset`.
     min_duration_on : float, optional
-        Remove active regions shorter than that many seconds. Defaults to 0s.
+        Remove active regions strictly shorter than that many seconds, allowing for
+        floating-point roundoff. Defaults to 0s.
     min_duration_off : float, optional
-        Fill inactive regions shorter than that many seconds. Defaults to 0s.
+        Fill inactive regions strictly shorter than that many seconds, allowing for
+        floating-point roundoff. Defaults to 0s.
     pad_onset : float, optional
         Extend active regions by moving their start time by that many seconds.
         Defaults to 0s.
@@ -300,15 +303,21 @@ class Binarize:
                 region = Segment(start - self.pad_onset, t + self.pad_offset)
                 active[region, track] = label
 
+        # Allow roundoff in frame centers, padding, and duration subtraction.
+        time_scale = max(abs(timestamps[0]), abs(timestamps[-1])) + max(
+            abs(self.pad_onset), abs(self.pad_offset)
+        )
+        tolerance = 8 * ulp(time_scale)
+
         # because of padding, some active regions might be overlapping: merge them.
         # also: fill same speaker gaps shorter than min_duration_off
         if self.pad_offset > 0.0 or self.pad_onset > 0.0 or self.min_duration_off > 0.0:
-            active = active.support(collar=self.min_duration_off)
+            active = active.support(collar=max(0.0, self.min_duration_off - tolerance))
 
         # remove tracks shorter than min_duration_on
         if self.min_duration_on > 0:
             for segment, track in list(active.itertracks()):
-                if segment.duration < self.min_duration_on:
+                if segment.duration < self.min_duration_on - tolerance:
                     del active[segment, track]
 
         return active
