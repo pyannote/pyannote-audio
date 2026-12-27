@@ -26,13 +26,14 @@ from __future__ import annotations
 import io
 import os
 import warnings
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import cached_property
 from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 import lightning
+import numpy as np
 import torch
 import torch.optim
 from lightning.fabric.utilities.cloud_io import _load as pl_load
@@ -45,6 +46,7 @@ from pyannote.audio import __version__
 from pyannote.audio.core.io import Audio
 from pyannote.audio.core.task import (
     Problem,
+    Resolution,
     Specifications,
     Task,
     UnknownSpecificationsError,
@@ -65,6 +67,33 @@ class Output:
     num_frames: int
     dimension: int
     frames: SlidingWindow
+
+
+def _serialize_specifications(specs):
+    """Keep checkpoint metadata compatible with weights-only loading."""
+    if isinstance(specs, Specifications):
+        return {k: _serialize_specifications(v) for k, v in asdict(specs).items()}
+    if isinstance(specs, (Problem, Resolution)):
+        return specs.name
+    if isinstance(specs, (np.ndarray, np.generic)):
+        return specs.tolist()
+    if isinstance(specs, tuple):
+        return tuple(_serialize_specifications(s) for s in specs)
+    if isinstance(specs, list):
+        return [_serialize_specifications(s) for s in specs]
+    return specs
+
+
+def _deserialize_specifications(specs):
+    if isinstance(specs, tuple):
+        return tuple(_deserialize_specifications(s) for s in specs)
+    if not isinstance(specs, dict):
+        return specs  # legacy checkpoint
+
+    fields = specs.copy()
+    fields["problem"] = Problem[fields["problem"]]
+    fields["resolution"] = Resolution[fields["resolution"]]
+    return Specifications(**fields)
 
 
 class Model(lightning.LightningModule):
@@ -252,11 +281,13 @@ class Model(lightning.LightningModule):
                 "module": self.__class__.__module__,
                 "class": self.__class__.__name__,
             },
-            "specifications": self.specifications,
+            "specifications": _serialize_specifications(self.specifications),
         }
 
     def on_load_checkpoint(self, checkpoint: dict[str, Any]):
-        self.specifications = checkpoint["pyannote.audio"]["specifications"]
+        self.specifications = _deserialize_specifications(
+            checkpoint["pyannote.audio"]["specifications"]
+        )
 
         # add task-dependent (e.g. final classifier) layers
         self.setup()
