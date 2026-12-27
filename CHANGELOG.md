@@ -2,6 +2,7 @@
 
 ## next
 
+- fix(model): store task specifications as plain data so Lightning can resume training with weights-only loading. Earlier pyannote.audio versions cannot read new checkpoints, including those rewritten by `strip`. Keep the original files for rollback. `Model.from_pretrained` still loads trusted legacy checkpoints.
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
 
 ## Version 4.2.0 (2026-12-02)

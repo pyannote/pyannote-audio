@@ -53,6 +53,7 @@ from pyannote.pipeline.optimizer import Optimizer
 from rich.progress import track
 
 from pyannote.audio import Audio, Model, Pipeline
+from pyannote.audio.core.model import _serialize_specifications
 from pyannote.audio.core.pipeline import expand_subfolders
 
 
@@ -1068,6 +1069,8 @@ def strip(
     new_checkpoint = {
         key: value for key, value in old_checkpoint.items() if key in keys
     }
+    metadata = new_checkpoint["pyannote.audio"]
+    metadata["specifications"] = _serialize_specifications(metadata["specifications"])
     torch.save(new_checkpoint, into)
 
     # check that the stripped checkpoint can be loaded again
