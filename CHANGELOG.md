@@ -3,6 +3,7 @@
 ## next
 
 - feat(performance): Update dependency `torchcodec>=0.14` and switch to `WavDecoder` function [@MatiasDiBernardo](https://github.com/MatiasDiBernardo)
+- fix(utils): match speakers globally across UEM regions in 2D discrete diarization error rate
 
 ## Version 4.2.0 (2026-12-02)
 
