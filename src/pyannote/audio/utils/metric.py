@@ -96,7 +96,11 @@ def discrete_diarization_error_rate(reference: np.ndarray, hypothesis: np.ndarra
 
 
 class DiscreteDiarizationErrorRate(BaseMetric):
-    """Compute diarization error rate on discretized annotations"""
+    """Compute diarization error rate on discretized annotations.
+
+    For 2D hypotheses, speakers are matched once across all evaluated frames.
+    For 3D hypotheses, speakers are matched independently within each chunk.
+    """
 
     @classmethod
     def metric_name(cls):
@@ -202,14 +206,13 @@ class DiscreteDiarizationErrorRate(BaseMetric):
             if not Timeline([support]).covers(uem):
                 raise ValueError("`uem` must fully cover hypothesis extent.")
 
-            components = self.init_components()
-            for segment in uem:
-                h = hypothesis.crop(segment)
-                r = reference.crop(segment)
-                segment_component = self.compute_components_helper(h, r)
-                for name in self.components_:
-                    components[name] += segment_component[name]
-            return components
+            if not uem:
+                return self.init_components()
+
+            # Cropping with a Timeline merges frame ranges before speaker matching.
+            return self.compute_components_helper(
+                hypothesis.crop(uem), reference.crop(uem)
+            )
 
         # if (num_chunks, num_frames, num_speakers)-shared, compute one DER per chunk and aggregate
         elif ndim == 3:

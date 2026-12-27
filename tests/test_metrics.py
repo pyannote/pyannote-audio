@@ -23,12 +23,23 @@
 import numpy as np
 import pytest
 import torch
+from pyannote.core import (
+    Annotation,
+    Segment,
+    SlidingWindow,
+    SlidingWindowFeature,
+    Timeline,
+)
+from pyannote.metrics.diarization import DiarizationErrorRate
 
 from pyannote.audio.torchmetrics.functional.audio.diarization_error_rate import (
     _der_update,
     diarization_error_rate,
 )
-from pyannote.audio.utils.metric import discrete_diarization_error_rate
+from pyannote.audio.utils.metric import (
+    DiscreteDiarizationErrorRate,
+    discrete_diarization_error_rate,
+)
 
 
 @pytest.fixture
@@ -176,3 +187,119 @@ def test_discrete_der_does_not_saturate(num_frames: int):
     assert components["total"] == pytest.approx(num_frames)
     assert components["false alarm"] == pytest.approx(num_false_alarm)
     assert der == pytest.approx(num_false_alarm / num_frames)
+
+
+@pytest.fixture
+def split_speaker():
+    reference = Annotation()
+    reference[Segment(0, 4)] = "A"
+    hypothesis = SlidingWindowFeature(
+        np.eye(2)[np.arange(200) // 100], SlidingWindow(duration=0.02, step=0.02)
+    )
+    return reference, hypothesis
+
+
+@pytest.mark.parametrize("gap", [0, 0.2, 0.5, 1, 2])
+def test_discrete_der_global_mapping(split_speaker, gap):
+    reference, hypothesis = split_speaker
+    uem = Timeline([Segment(0, 2 - gap / 2), Segment(2 + gap / 2, 4)]).support()
+
+    metric = DiscreteDiarizationErrorRate()
+    assert metric(reference, hypothesis, uem=uem) == pytest.approx(0.5)
+
+    consistent = SlidingWindowFeature(np.ones((200, 1)), hypothesis.sliding_window)
+    assert metric(reference, consistent, uem=uem) == 0
+
+
+def test_discrete_der_global_components():
+    # UEM boundaries fall between frames, giving exactly two frames per region.
+    grid = SlidingWindow(duration=0.5, step=1.0)
+    reference = Annotation()
+    reference[Segment(0, 25)] = "A"
+    hypothesis = Annotation()
+    frames = np.tile([0, 1], (25, 1))
+    uem = Timeline()
+    for start, active in zip([1, 6, 11, 16, 21], [(0,), (0,), (1,), (0, 1), ()]):
+        region = Segment(start - 0.25, start + 1.75)
+        uem.add(region)
+        frames[start : start + 2] = 0
+        for speaker in active:
+            hypothesis[region, speaker] = speaker
+            frames[start : start + 2, speaker] = 1
+
+    expected = DiarizationErrorRate()(reference, hypothesis, uem=uem, detailed=True)
+    actual = DiscreteDiarizationErrorRate()(
+        reference, SlidingWindowFeature(frames, grid), uem=uem, detailed=True
+    )
+    for component in ("total", "false alarm", "missed detection", "confusion"):
+        assert actual[component] * grid.step == pytest.approx(expected[component])
+    assert actual["discrete diarization error rate"] == pytest.approx(
+        expected["diarization error rate"]
+    )
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        [Segment(0, 3), Segment(1, 4)],
+        [Segment(0, 2), Segment(2, 4)],
+        [Segment(0, 2.005), Segment(2.015, 4)],
+    ],
+    ids=["overlap", "adjacent", "shared-frame"],
+)
+def test_discrete_der_uem_counts_frames_once(split_speaker, segments):
+    reference, hypothesis = split_speaker
+    metric = DiscreteDiarizationErrorRate()
+    expected = metric.compute_components(reference, hypothesis)
+    uem = Timeline(reversed(segments))
+    assert metric.compute_components(reference, hypothesis, uem=uem) == expected
+    assert metric.compute_components(reference, hypothesis, uem=uem) == expected
+
+
+def test_discrete_der_chunk_local_mapping():
+    reference = Annotation()
+    reference[Segment(0, 3)] = "A"
+    hypothesis = SlidingWindowFeature(
+        np.repeat(np.eye(2)[:, np.newaxis, :], 50, axis=1),
+        SlidingWindow(duration=1, step=2),
+    )
+    uem = Timeline([Segment(0, 1), Segment(2, 3)])
+    metric = DiscreteDiarizationErrorRate()
+    assert metric(reference, hypothesis, uem=uem) == 0
+    assert metric.compute_components(reference, hypothesis, uem=uem)["total"] == 100
+
+
+def test_discrete_der_continuous_uem(split_speaker):
+    reference, hypothesis = split_speaker
+    metric = DiscreteDiarizationErrorRate()
+    region = Segment(0.1, 2.8)
+    reference_frames = reference.discretize(
+        hypothesis.extent, resolution=hypothesis.sliding_window
+    )
+    expected = metric.compute_components(
+        reference_frames.crop(region), hypothesis.crop(region)
+    )
+    assert (
+        metric.compute_components(reference, hypothesis, uem=Timeline([region]))
+        == expected
+    )
+    assert (
+        metric(reference, hypothesis)
+        == metric(reference_frames.data, hypothesis.data)
+        == 0.5
+    )
+
+
+def test_discrete_der_uem_validation(split_speaker):
+    reference, hypothesis = split_speaker
+    metric = DiscreteDiarizationErrorRate()
+    with pytest.raises(ValueError, match="uem.*cover"):
+        metric(reference, hypothesis, uem=Timeline([Segment(0, 5)]))
+    with pytest.raises(ValueError, match="uem.*numpy arrays"):
+        metric(hypothesis.data, hypothesis.data, uem=Timeline([Segment(0, 4)]))
+    assert metric.compute_components(reference, hypothesis, uem=Timeline()) == {
+        "total": 0,
+        "false alarm": 0,
+        "missed detection": 0,
+        "confusion": 0,
+    }
