@@ -24,7 +24,7 @@
 from pyannote.audio.core.io import Audio, AudioFile
 
 
-def _prepare_audio(file: AudioFile) -> dict:
+def _prepare_audio(file: AudioFile) -> tuple[dict, str | None]:
     """Apply channel selection before handing audio to a mono-only backend.
 
     Parameters
@@ -36,16 +36,23 @@ def _prepare_audio(file: AudioFile) -> dict:
     -------
     audio : dict
         Selected mono waveform as a NumPy array and its sample rate.
+    uri : str or None
+        File identifier suitable for the whitespace-separated RTTM format.
 
     Raises
     ------
     ValueError
         If the selected waveform contains more than one channel.
     """
+    file = Audio.validate_file(file)
+    uri = file.get("uri")
+    if not isinstance(uri, str) or not uri or any(char.isspace() for char in uri):
+        uri = None
+
     waveform, sample_rate = Audio()(file)
     if waveform.shape[0] != 1:
         raise ValueError(
             'pyannoteAI backends require mono audio. Use channel="downmix", '
             '"random", or a fixed channel index instead of "all" for multi-channel audio.'
         )
-    return {"waveform": waveform.numpy(force=True), "sample_rate": sample_rate}
+    return {"waveform": waveform.numpy(force=True), "sample_rate": sample_rate}, uri
