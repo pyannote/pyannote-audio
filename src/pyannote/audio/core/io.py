@@ -154,6 +154,17 @@ def get_decoder(audio: str | Path | IOBase) -> "AudioDecoder | WavDecoder":
     return AudioDecoder(audio)
 
 
+def _get_audio_decoder(file: AudioFile) -> "AudioDecoder | WavDecoder":
+    if not TORCHCODEC_AVAILABLE:
+        raise RuntimeError(
+            "torchcodec is not available. Cannot read audio metadata. "
+            "Please install torchcodec or provide audio as a waveform dictionary: "
+            "{'waveform': (channel, time) torch.Tensor, 'sample_rate': int}"
+        )
+
+    return get_decoder(file["audio"])
+
+
 def get_audio_metadata(file: AudioFile) -> "AudioStreamMetadata":
     """Protocol preprocessor used to cache audio metadata
 
@@ -174,14 +185,7 @@ def get_audio_metadata(file: AudioFile) -> "AudioStreamMetadata":
     RuntimeError if torchcodec is not available.
     """
 
-    if not TORCHCODEC_AVAILABLE:
-        raise RuntimeError(
-            "torchcodec is not available. Cannot read audio metadata. "
-            "Please install torchcodec or provide audio as a waveform dictionary: "
-            "{'waveform': (channel, time) torch.Tensor, 'sample_rate': int}"
-        )
-
-    metadata = get_decoder(file["audio"]).metadata
+    metadata = _get_audio_decoder(file).metadata
 
     # rewind if needed
     if isinstance(file["audio"], IOBase):
@@ -374,9 +378,32 @@ class Audio:
             sample_rate = file["sample_rate"]
             return frames / sample_rate
 
-        metadata: AudioStreamMetadata = get_audio_metadata(file)
+        decoder = _get_audio_decoder(file)
+        metadata = decoder.metadata
+        try:
+            duration = metadata.duration_seconds_from_header
+            if duration is not None and getattr(metadata, "codec", None) != "opus":
+                return duration
 
-        return metadata.duration_seconds_from_header
+            # Opus headers include pre-skip, and a container can outlast its audio.
+            duration = metadata.duration_seconds
+            if duration is not None:
+                try:
+                    tail = decoder.get_samples_played_in_range(
+                        max(0.0, duration - 1), duration
+                    )
+                    return tail.pts_seconds + tail.duration_seconds
+                except RuntimeError as error:
+                    if "No audio frames were decoded" not in str(error):
+                        raise
+                    if isinstance(file["audio"], IOBase):
+                        file["audio"].seek(0)
+                    decoder = get_decoder(file["audio"])
+
+            return decoder.get_all_samples().duration_seconds
+        finally:
+            if isinstance(file["audio"], IOBase):
+                file["audio"].seek(0)
 
     def get_num_samples(self, duration: float, sample_rate: int | None = None) -> int:
         """Deterministic number of samples from duration and sample rate"""
@@ -515,9 +542,6 @@ class Audio:
 
         sample_rate = metadata.sample_rate
         duration = metadata.duration_seconds_from_header
-        num_samples = self.get_num_samples(
-            metadata.duration_seconds_from_header, sample_rate
-        )
 
         # convert to float to avoid issues with np.float32 rounding errors when training
         start: float = float(segment.start)
@@ -532,19 +556,24 @@ class Audio:
             else:
                 start = 0.0
 
-        pad_end: int = (
-            max(self.get_num_samples(end, sample_rate), num_samples) - num_samples
-        )
-        if end > duration:
+        pad_end = 0
+        if duration is not None and end > duration:
             if mode == "raise":
                 raise ValueError(
                     f"requested chunk with end time (t={end:.3f}s) greater than "
                     f"{file.get('uri', 'in-memory')} file duration ({duration:.3f}s)."
                 )
             else:
+                pad_end = self.get_num_samples(end, sample_rate) - self.get_num_samples(
+                    duration, sample_rate
+                )
                 end = duration
 
-        samples: AudioSamples = decoder.get_samples_played_in_range(start, end)
+        count_samples = duration is None or getattr(metadata, "codec", None) == "opus"
+        exact = count_samples and mode == "raise"
+        # Rounded timestamps can hide the last frame of a crop: decode 2ms more, trim below.
+        stop = end + 2 * self.PRECISION if exact else end
+        samples: AudioSamples = decoder.get_samples_played_in_range(start, stop)
         data = samples.data
         sample_rate = samples.sample_rate
 
@@ -552,11 +581,17 @@ class Audio:
         if isinstance(file["audio"], IOBase):
             file["audio"].seek(0)
 
-        # raise if we did not get the expected number of samples (with a 1 sample tolerance)
         expected_num_samples = self.get_num_samples(segment.duration, sample_rate)
+        if exact:
+            data = data[:, :expected_num_samples]
         _, actual_num_samples = data.shape
+        if count_samples and mode == "pad":
+            pad_end = max(0, expected_num_samples - pad_start - actual_num_samples)
+
+        # raise if we did not get the expected number of samples (with a 1 sample tolerance,
+        # unless a missing sample is the only sign of a request past the end)
         difference = pad_start + actual_num_samples + pad_end - expected_num_samples
-        if abs(difference) > 1:
+        if abs(difference) > (0 if exact else 1):
             raise ValueError(
                 f"requested chunk {segment} from {file.get('uri', 'in-memory')} file resulted in {actual_num_samples} samples "
                 f"instead of the expected {expected_num_samples} samples."

@@ -1,4 +1,6 @@
+import math
 import random
+from pathlib import Path
 
 import pytest
 import torch
@@ -221,3 +223,131 @@ def test_wav_decoder_matches_audio_decoder(monkeypatch, file_like):
     torch.testing.assert_close(fast[1], slow[1])
     assert fast[2] == slow[2]
     assert fast[3] == pytest.approx(slow[3])
+
+
+@pytest.mark.parametrize("extension", ["opus", "webm", "mkv"])
+def test_compressed_audio_duration_and_crop(tmp_path, extension):
+    from torchcodec.encoders import AudioEncoder
+
+    # Encoded WebM and Matroska files depend on the TorchCodec and FFmpeg versions.
+    path = Path(f"tests/data/sine.{extension}")
+    if extension == "opus":
+        path = tmp_path / "clip.opus"
+        waveform, sr = Audio(sample_rate=48000)("tests/data/dev00.wav")
+        AudioEncoder(waveform[:, : 2 * sr], sample_rate=sr).to_file(path)
+
+    audio = Audio()
+    decoded, sr = audio(path)
+    duration = decoded.shape[1] / sr
+    with path.open("rb") as stream:
+        assert audio.get_duration(stream) == pytest.approx(duration, abs=0.002)
+        assert stream.tell() == 0
+        chunk, _ = audio.crop(stream, Segment(0.5, 1.5))
+        assert chunk.shape == (1, sr)
+        assert stream.tell() == 0
+
+    segment = Segment(duration - 1, duration + 0.5)
+    chunk, _ = audio.crop(path, segment, mode="pad")
+    assert chunk.shape == (1, round(1.5 * sr))
+    assert chunk[:, : sr // 2].count_nonzero()
+    assert not chunk[:, sr + sr // 1000 :].count_nonzero()
+    with pytest.raises(ValueError):
+        audio.crop(path, segment)
+
+
+@pytest.mark.parametrize(
+    "entry", ["str", "path", "stream", "mapping", "mapping_stream"]
+)
+@pytest.mark.parametrize("extension", ["opus", "webm", "mkv"])
+def test_strict_crop_counts_decoded_samples(tmp_path, extension, entry):
+    from torchcodec.encoders import AudioEncoder
+
+    path = Path(f"tests/data/sine.{extension}")
+    if extension == "opus":
+        # At 8 kb/s, seeking makes the end of the file look 0.5ms later than it is.
+        path = tmp_path / "clip.opus"
+        waveform, sr = Audio()("tests/data/dev00.wav")
+        encoder = AudioEncoder(waveform[:, :116809], sample_rate=sr)
+        encoder.to_file(path, bit_rate=8000)
+
+    audio = Audio()
+    decoded, sr = audio(path)
+    num_samples = decoded.shape[1]
+
+    def crop(start, end, **kwargs):
+        with path.open("rb") as stream:
+            file = {
+                "str": str(path),
+                "path": path,
+                "stream": stream,
+                "mapping": {"audio": path},
+                "mapping_stream": {"audio": stream},
+            }[entry]
+            return audio.crop(file, Segment(start, end), **kwargs)[0]
+
+    last_ms = math.floor(1000 * num_samples / sr) / 1000
+    for end in ((num_samples + 1) / sr, (num_samples + 21) / sr, last_ms + 0.001):
+        with pytest.raises(ValueError):
+            crop(0, end)
+        assert crop(0, end, mode="pad").shape == (1, round(end * sr))
+
+    for end in (num_samples / sr, last_ms):
+        assert torch.equal(crop(0, end), decoded[:, : round(end * sr)])
+        assert crop(0.5, end).shape == (1, round((end - 0.5) * sr))
+
+
+def test_crop_with_millisecond_timestamps():
+    path = "tests/data/sine.mkv"
+    audio = Audio()
+    _, sr = audio(path)
+    for start in range(1000):
+        segment = Segment(start / 1000, start / 1000 + 0.5)
+        chunk, _ = audio.crop(path, segment)
+        assert chunk.shape == (1, sr // 2)
+
+
+def test_crop_with_missing_samples_raises(monkeypatch):
+    get_samples = AudioDecoder.get_samples_played_in_range
+
+    def drop_five_milliseconds(self, *args):
+        samples = get_samples(self, *args)
+        samples.data = samples.data[:, : -samples.sample_rate // 200]
+        return samples
+
+    monkeypatch.setattr(
+        AudioDecoder, "get_samples_played_in_range", drop_five_milliseconds
+    )
+    with pytest.raises(ValueError):
+        Audio().crop("tests/data/sine.mkv", Segment(0.5, 1.5))
+
+
+def test_opus_crop_within_header_but_past_end(tmp_path):
+    from torchcodec.encoders import AudioEncoder
+
+    path = tmp_path / "clip.opus"
+    sr = 48000
+    AudioEncoder(torch.ones(1, sr) * 0.1, sample_rate=sr).to_file(path)
+    audio = Audio()
+    assert audio.get_duration(path) == 1.0
+    segment = Segment(0.5, 1 + 1 / sr)
+    with pytest.raises(ValueError):
+        audio.crop(path, segment)
+    chunk, _ = audio.crop(path, segment, mode="pad")
+    assert chunk.shape == (1, sr // 2 + 1)
+    assert not chunk[:, sr // 2 :].count_nonzero()
+
+
+@pytest.mark.parametrize("duration", [None, 100.0])
+def test_duration_without_usable_header(monkeypatch, duration):
+    import pyannote.audio.core.io as io
+
+    def get_decoder(path):
+        decoder = AudioDecoder(path)
+        decoder.metadata.duration_seconds_from_header = None
+        decoder.metadata.duration_seconds = duration
+        return decoder
+
+    path = "tests/data/dev00.wav"
+    expected = AudioDecoder(path).get_all_samples().duration_seconds
+    monkeypatch.setattr(io, "get_decoder", get_decoder)
+    assert Audio().get_duration(path) == expected
