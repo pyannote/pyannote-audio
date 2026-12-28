@@ -58,9 +58,11 @@ class SDK(Pipeline):
         self.token = token or os.environ.get("PYANNOTEAI_API_KEY", None)
         self._client = Client(self.token)
 
-    def _deserialize(self, diarization: list[dict]) -> Annotation:
+    def _deserialize(
+        self, diarization: list[dict], uri: str | None = None
+    ) -> Annotation:
         # deserialize the output into a good-old Annotation instance
-        annotation = Annotation()
+        annotation = Annotation(uri=uri)
         for t, turn in enumerate(diarization):
             segment = Segment(start=turn["start"], end=turn["end"])
             speaker = turn["speaker"]
@@ -109,8 +111,9 @@ class SDK(Pipeline):
             If something else went wrong
         """
 
+        audio, uri = _prepare_audio(file)
         # upload file to pyannoteAI cloud API
-        media_url: str = self._client.upload(_prepare_audio(file))
+        media_url: str = self._client.upload(audio)
 
         # initiate diarization job
         job_id = self._client.diarize(
@@ -127,10 +130,10 @@ class SDK(Pipeline):
         job_output = self._client.retrieve(job_id)
 
         speaker_diarization: Annotation = self._deserialize(
-            job_output["output"]["diarization"]
+            job_output["output"]["diarization"], uri=uri
         )
         exclusive_speaker_diarization: Annotation = self._deserialize(
-            job_output["output"]["exclusiveDiarization"]
+            job_output["output"]["exclusiveDiarization"], uri=uri
         )
 
         return DiarizeOutput(

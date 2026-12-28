@@ -55,9 +55,11 @@ class Local(Pipeline):
         self.token = token or os.environ.get("PYANNOTEAI_API_KEY", None)
         self._pipeline = _LocalPipeline(self.token)
 
-    def _deserialize(self, diarization: list[dict]) -> Annotation:
+    def _deserialize(
+        self, diarization: list[dict], uri: str | None = None
+    ) -> Annotation:
         # deserialize the output into a good-old Annotation instance
-        annotation = Annotation()
+        annotation = Annotation(uri=uri)
         for t, turn in enumerate(diarization):
             segment = Segment(start=turn["start"], end=turn["end"])
             speaker = turn["speaker"]
@@ -97,17 +99,20 @@ class Local(Pipeline):
             If channel selection leaves multiple channels. The backend requires mono audio.
         """
 
+        audio, uri = _prepare_audio(file)
         predictions = self._pipeline.diarize(
-            _prepare_audio(file),
+            audio,
             num_speakers=num_speakers,
             min_speakers=min_speakers,
             max_speakers=max_speakers,
             **kwargs,
         )
 
-        speaker_diarization: Annotation = self._deserialize(predictions["diarization"])
+        speaker_diarization: Annotation = self._deserialize(
+            predictions["diarization"], uri=uri
+        )
         exclusive_speaker_diarization: Annotation = self._deserialize(
-            predictions["exclusive_diarization"]
+            predictions["exclusive_diarization"], uri=uri
         )
 
         return DiarizeOutput(
