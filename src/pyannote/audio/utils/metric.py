@@ -40,6 +40,9 @@ from pyannote.audio.utils.permutation import permutate
 def discrete_diarization_error_rate(reference: np.ndarray, hypothesis: np.ndarray):
     """Discrete diarization error rate
 
+    Reference and hypothesis must span the same frames, but may have
+    different numbers of speakers.
+
     Parameters
     ----------
     reference : (num_frames, num_speakers) np.ndarray
@@ -60,6 +63,14 @@ def discrete_diarization_error_rate(reference: np.ndarray, hypothesis: np.ndarra
 
     reference = reference.astype(np.half)
     hypothesis = hypothesis.astype(np.half)
+
+    # permutate returns as many channels as the reference. Pad before matching
+    # so that extra hypothesized speakers still count towards the error.
+    num_extra = hypothesis.shape[1] - reference.shape[1]
+    if num_extra > 0:
+        reference = np.pad(reference, ((0, 0), (0, num_extra)))
+    elif num_extra < 0:
+        hypothesis = np.pad(hypothesis, ((0, 0), (0, -num_extra)))
 
     # permutate hypothesis to maximize similarity to reference
     (hypothesis,), _ = permutate(reference[np.newaxis], hypothesis)
@@ -139,27 +150,14 @@ class DiscreteDiarizationErrorRate(BaseMetric):
         if uem is not None:
             raise ValueError("`uem` is not supported with numpy arrays.")
 
-        ref_num_frames, ref_num_speakers = reference.shape
-
         if hypothesis.ndim != 2:
             raise NotImplementedError(
                 "Only (num_frames, num_speakers)-shaped hypothesis is supported."
             )
 
-        hyp_num_frames, hyp_num_speakers = hypothesis.shape
-
-        if ref_num_frames != hyp_num_frames:
+        if reference.shape[0] != hypothesis.shape[0]:
             raise ValueError(
                 "reference and hypothesis must have the same number of frames."
-            )
-
-        if hyp_num_speakers > ref_num_speakers:
-            reference = np.pad(
-                reference, ((0, 0), (0, hyp_num_speakers - ref_num_speakers))
-            )
-        elif ref_num_speakers > hyp_num_speakers:
-            hypothesis = np.pad(
-                hypothesis, ((0, 0), (0, ref_num_speakers - hyp_num_speakers))
             )
 
         return discrete_diarization_error_rate(reference, hypothesis)[1]

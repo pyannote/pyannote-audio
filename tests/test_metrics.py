@@ -176,3 +176,18 @@ def test_discrete_der_does_not_saturate(num_frames: int):
     assert components["total"] == pytest.approx(num_frames)
     assert components["false alarm"] == pytest.approx(num_false_alarm)
     assert der == pytest.approx(num_false_alarm / num_frames)
+
+
+def test_discrete_der_keeps_extra_hypothesis_speakers():
+    reference = np.ones((4, 1))
+    # A speaker switch in the third frame, then an extra speaker in the fourth.
+    hypothesis = np.array([[1, 0], [1, 0], [0, 1], [1, 1]])
+    der, components = discrete_diarization_error_rate(reference, hypothesis)
+
+    assert components == {
+        "false alarm": 1,
+        "missed detection": 0,
+        "confusion": 1,
+        "total": 4,
+    }
+    assert der == pytest.approx(0.5)
