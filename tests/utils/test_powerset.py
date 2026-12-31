@@ -74,3 +74,24 @@ def test_permutate_powerset():
             t1_ps_perm_ml = powerset.to_multilabel(t1_ps_perm)
 
             assert t1_ml_perm.equal(t1_ps_perm_ml)
+
+
+def test_permutation_keeps_distinct_classes_in_half_precision():
+    powerset = Powerset(12, 2).half()
+    # {11} and {0, 11} have the same half-precision binary encoding.
+    permutation = tuple(reversed(range(12)))
+    indices = powerset._permutation_powerset(permutation)
+    assert sorted(indices) == list(range(powerset.num_powerset_classes))
+    assert torch.equal(
+        powerset.mapping[list(indices)][:, permutation], powerset.mapping
+    )
+
+
+def test_permutation_supports_more_than_32_labels():
+    powerset = Powerset(33, 1)
+    permutation = (*range(1, 33), 0)
+    assert powerset._permutation_powerset(permutation) == (
+        0,
+        *range(2, 34),
+        1,
+    )
