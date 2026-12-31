@@ -183,6 +183,10 @@ def _der_compute(
         Diarization error rate.
     """
 
+    # align (batch_size, ) speech_total with (batch_size, num_thresholds) components
+    if speech_total.ndim == false_alarm.ndim - 1:
+        speech_total = speech_total.unsqueeze(-1)
+
     return (false_alarm + missed_detection + speaker_confusion) / (speech_total + 1e-8)
 
 

@@ -142,6 +142,22 @@ def test_batch_der_with_components(target, prediction):
     torch.testing.assert_close(speech_total.item(), 12.0)
 
 
+# the fixtures hold 2 chunks: same number of thresholds, fewer, and more
+@pytest.mark.parametrize("thresholds", [[0.5, 1.0], [0.5], [0.0, 0.5, 1.0]])
+def test_chunk_der_with_multiple_thresholds(target, prediction, thresholds):
+    der = diarization_error_rate(
+        prediction, target, threshold=torch.tensor(thresholds), reduce="chunk"
+    )
+    expected = torch.stack(
+        [
+            diarization_error_rate(prediction, target, threshold=t, reduce="chunk")
+            for t in thresholds
+        ],
+        dim=-1,
+    )
+    torch.testing.assert_close(der, expected)
+
+
 def test_chunk_der(target, prediction):
     der = diarization_error_rate(prediction, target, reduce="chunk")
     torch.testing.assert_close(der, torch.Tensor([4.0 / 8.0, 2.0 / 4.0]))
