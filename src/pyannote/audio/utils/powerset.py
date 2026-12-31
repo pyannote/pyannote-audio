@@ -192,23 +192,19 @@ class Powerset(nn.Module):
 
         """
 
-        permutated_mapping: torch.Tensor = self.mapping[:, multilabel_permutation]
-
-        arange = torch.arange(
-            self.num_classes, device=self.mapping.device, dtype=torch.int
+        # Permute class indices directly. Binary encodings stored in the
+        # mapping's dtype can alias distinct subsets in reduced precision.
+        return tuple(
+            self._powerset_index[frozenset(multilabel_permutation[i] for i in subset)]
+            for subset in self.powerset_classes
         )
-        powers_of_two = (2**arange).tile((self.num_powerset_classes, 1))
 
-        # compute the encoding of the powerset classes in this 2**N space, before and after
-        # permutation of the columns (mapping cols=labels, mapping rows=powerset classes)
-        before = torch.sum(self.mapping * powers_of_two, dim=-1)
-        after = torch.sum(permutated_mapping * powers_of_two, dim=-1)
-
-        # find before-to-after permutation
-        powerset_permutation = (before[None] == after[:, None]).int().argmax(dim=0)
-
-        # return as tuple of indices
-        return tuple(powerset_permutation.tolist())
+    @cached_property
+    def _powerset_index(self) -> dict[frozenset[int], int]:
+        return {
+            frozenset(subset): index
+            for index, subset in enumerate(self.powerset_classes)
+        }
 
     @cached_property
     def permutation_mapping(self) -> dict[tuple[int, ...], tuple[int, ...]]:
