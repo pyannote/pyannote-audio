@@ -4,4 +4,4 @@ alt_titles:
   - "Can I apply models on an audio array?"
 ---
 
-Yes: read [this tutorial](tutorials/applying_a_pipeline.ipynb) until the end.
+Yes: read [this tutorial](../tutorials/applying_a_pipeline.ipynb) until the end.
