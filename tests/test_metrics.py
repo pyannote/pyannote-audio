@@ -23,12 +23,16 @@
 import numpy as np
 import pytest
 import torch
+from pyannote.core import Annotation, Segment, Timeline
 
 from pyannote.audio.torchmetrics.functional.audio.diarization_error_rate import (
     _der_update,
     diarization_error_rate,
 )
-from pyannote.audio.utils.metric import discrete_diarization_error_rate
+from pyannote.audio.utils.metric import (
+    MacroAverageFMeasure,
+    discrete_diarization_error_rate,
+)
 
 
 @pytest.fixture
@@ -176,3 +180,21 @@ def test_discrete_der_does_not_saturate(num_frames: int):
     assert components["total"] == pytest.approx(num_frames)
     assert components["false alarm"] == pytest.approx(num_false_alarm)
     assert der == pytest.approx(num_false_alarm / num_frames)
+
+
+def test_macro_f_measure_report_totals():
+    metric = MacroAverageFMeasure(classes=["speech", "music"])
+    uem = Timeline([Segment(0, 2)])
+    for uri in ("one", "two"):
+        reference = Annotation(uri=uri)
+        reference[Segment(0, 1)] = "speech"
+        reference[Segment(1, 2)] = "music"
+        hypothesis = reference if uri == "one" else reference.subset(["speech"])
+        metric(reference, hypothesis, uem=uem)
+
+    report = metric.report()
+    assert report.loc["one", ("music", "")] == 1.0
+    assert report.loc["two", ("music", "")] == 0.0
+    assert report.loc["TOTAL", ("speech", "")] == 1.0
+    # Music has one true positive and one miss across the two files.
+    assert report.loc["TOTAL", ("music", "")] == pytest.approx(2 / 3)
