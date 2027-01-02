@@ -358,7 +358,7 @@ class MacroAverageFMeasure(BaseMetric):
         df = super().report(display=False)
 
         for label, sub_metric in self._sub_metrics.items():
-            df.loc["TOTAL"][label] = abs(sub_metric)
+            df.loc["TOTAL", (label, "")] = abs(sub_metric)
 
         if display:
             print(
